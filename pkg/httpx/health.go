@@ -1,9 +1,11 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
+	"github.com/sousair/gocore/pkg/telemetry"
 )
 
 type HealthCheck struct {
@@ -17,6 +19,10 @@ const (
 	HealthStatusOK  HealthStatus = "ok"
 	HealthStatusErr HealthStatus = "error"
 )
+
+// checkDownMessage is the only text a failing check exposes; the raw error
+// can carry hosts, ports or credentials, so it goes to the log instead.
+const checkDownMessage = "down"
 
 type CheckStatus struct {
 	Status  HealthStatus `json:"status"`
@@ -35,7 +41,11 @@ func WithHealthRoute(server *echo.Echo, checks ...*HealthCheck) {
 				overallStatus = HealthStatusErr
 
 				status.Status = HealthStatusErr
-				status.Message = err.Error()
+				status.Message = checkDownMessage
+				slog.ErrorContext(c.Request().Context(), "httpx.health_check_failed",
+					slog.String("check", check.Key),
+					telemetry.Err(err),
+				)
 			}
 
 			checkMap[check.Key] = status
