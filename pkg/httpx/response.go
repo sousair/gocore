@@ -1,9 +1,11 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
+	"github.com/sousair/gocore/pkg/telemetry"
 )
 
 type response struct {
@@ -52,8 +54,12 @@ func NewUnauthorizedResponse(e *echo.Context, err error) error {
 	return e.JSON(http.StatusUnauthorized, response{Message: err.Error()})
 }
 
+// NewInternalServerErrorResponse writes 500 with a generic message and logs err
+// server-side, so internal error text never reaches the client. Pass the real
+// cause and do not log it again in the caller.
 func NewInternalServerErrorResponse(e *echo.Context, err error) error {
-	return e.JSON(http.StatusInternalServerError, response{Message: err.Error()})
+	slog.ErrorContext(e.Request().Context(), "httpx.internal_server_error", telemetry.Err(err))
+	return e.JSON(http.StatusInternalServerError, response{Message: "internal server error"})
 }
 
 func NewNotFoundResponse(e *echo.Context, err error) error {

@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,5 +92,29 @@ func TestCodedResponses(t *testing.T) {
 				t.Fatalf("body = %s, want %s", got, tt.wantBody)
 			}
 		})
+	}
+}
+
+func TestInternalServerErrorResponseHidesErrorText(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	rec := serve(t, func(e *echo.Context) error {
+		return NewInternalServerErrorResponse(e, errors.New("pq: password for host db.internal"))
+	})
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "db.internal") {
+		t.Errorf("body leaks error text: %s", rec.Body.String())
+	}
+	if want := `{"message":"internal server error"}`; strings.TrimSpace(rec.Body.String()) != want {
+		t.Errorf("body = %s, want %s", rec.Body.String(), want)
+	}
+	if !strings.Contains(logs.String(), `"msg":"httpx.internal_server_error"`) || !strings.Contains(logs.String(), "db.internal") {
+		t.Errorf("error cause not logged server-side: %s", logs.String())
 	}
 }
