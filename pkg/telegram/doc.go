@@ -21,5 +21,8 @@
 //     Finish turns it into the reply, Stop removes it.
 //
 // Telegram HTML mode supports only <b> <i> <u> <s> <code> <pre> <a>
-// <blockquote>. HTML() emits only these and degrades everything else to text.
+// <blockquote>. HTML() emits only these and degrades everything else to text:
+// tables become one line per body row ("<b>first</b> · cell · cell", header
+// dropped, empty cells skipped), nested list items sit on their own line indented
+// two spaces per level, and top-level blocks are separated by one blank line.
 package telegram

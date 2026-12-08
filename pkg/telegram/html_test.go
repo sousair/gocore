@@ -43,6 +43,49 @@ func TestHTML(t *testing.T) {
 	}
 }
 
+func TestHTMLTablesListsAndSpacing(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"table drops header, bolds first cell",
+			"| Classe | Valor | % |\n|---|---:|---:|\n| Ações | R$ 4.000,00 | 40% |\n| FIIs | R$ 3.500,00 | 35% |\n",
+			"<b>Ações</b> · R$ 4.000,00 · 40%\n<b>FIIs</b> · R$ 3.500,00 · 35%"},
+		{"table empty cells skipped, empty first not bolded",
+			"| A | B | C |\n|---|---|---|\n| x |  | z |\n|  | y | w |\n",
+			"<b>x</b> · z\ny · w"},
+		{"table inline rendering and escaping",
+			"| A | B |\n|---|---|\n| **k** | `a<b` & [l](http://e.com) |\n",
+			`<b><b>k</b></b> · <code>a&lt;b</code> &amp; <a href="http://e.com">l</a>`},
+		{"table header only keeps header cells",
+			"| A | B |\n|---|---|\n", "A · B"},
+		{"nested bullet on own line", "- parent\n  - sub item", "• parent\n  • sub item"},
+		{"nested two levels", "- a\n  - b\n    - c", "• a\n  • b\n    • c"},
+		{"nested ordered keeps numbers", "1. a\n   1. x\n   2. y\n2. b", "1. a\n  1. x\n  2. y\n2. b"},
+		{"loose list with nesting", "- a\n\n  - b\n\n- c", "• a\n  • b\n• c"},
+		{"paragraph after nested list", "- a\n  - b\n\nafter", "• a\n  • b\n\nafter"},
+		{"blank line between blocks", "# T\n\npara\n\n- i\n- j\n\n```\nc\n```\n\n> q",
+			"<b>T</b>\n\npara\n\n• i\n• j\n\n<pre>c\n</pre>\n\n<blockquote>q</blockquote>"},
+		{"blank line around table", "para\n\n| A | B |\n|---|---|\n| x | y |\n\nend", "para\n\n<b>x</b> · y\n\nend"},
+		{"table inside list item", "- item\n\n  | A | B |\n  |---|---|\n  | x | y |\n  | z | w |\n- next",
+			"• item\n  <b>x</b> · y\n  <b>z</b> · w\n• next"},
+		{"code block inside list item", "- item\n\n  ```\n  code\n  ```\n- next",
+			"• item\n  <pre>code\n  </pre>\n• next"},
+		{"continuation blocks indented by depth", "- a\n\n  second para\n\n  - n\n\n  third\n- b",
+			"• a\n  second para\n  • n\n  third\n• b"},
+		{"item starting with a list has no trailing space", "- - b", "•\n  • b"},
+		{"table with only empty body rows falls back to header", "| A | B |\n|---|---|\n|  |  |\n", "A · B"},
+		{"table inside blockquote", "> | A | B |\n> |---|---|\n> | x | y |\n", "<blockquote><b>x</b> · y</blockquote>"},
+		{"table ragged row", "| A | B | C |\n|---|---|---|\n| x | y |\n", "<b>x</b> · y"},
+		{"table cell plain angle escaped", "| A | B |\n|---|---|\n| x | 1 < 2 |\n", "<b>x</b> · 1 &lt; 2"},
+		{"never more than one blank line", "a\n\n\n\n---\n\n\nb", "a\n\nb"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := HTML(c.in); got != c.want {
+				t.Errorf("HTML(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+}
+
 // TestCodeSpanRendersNonTextChildren guards against the CodeSpan renderer
 // only handling *ast.Text children. Built directly against the AST since
 // goldmark's default parser never itself produces a non-Text CodeSpan child;
