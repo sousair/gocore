@@ -5,6 +5,7 @@ go 1.26.10
 toolchain go1.26.11
 
 require (
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/exaring/otelpgx v0.11.1
 	github.com/go-playground/locales v0.14.1
 	github.com/go-playground/universal-translator v0.18.1
