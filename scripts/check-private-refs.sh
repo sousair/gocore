@@ -31,7 +31,8 @@ if files="$(git grep -lIiE -f "$pf" -- .)"; then
 	fail=1
 fi
 if [ -n "${1:-}" ]; then
-	for c in $(git rev-list "$1"); do
+	commits="$(git rev-list "$1")"
+	for c in $commits; do
 		if git log -1 --format=%B "$c" | grep -qiE -f "$pf"; then
 			echo "private-refs: commit message of $c names a private project or host" >&2
 			fail=1
