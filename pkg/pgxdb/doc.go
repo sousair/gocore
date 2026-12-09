@@ -15,8 +15,8 @@
 //
 // NewPoolWithRetry is NewPool that survives Postgres or its network policy not
 // being ready yet at boot. ConnectRetryFromEnv configures it per app through two
-// environment variables, where <PREFIX> is the app name (for example BYGUL, next
-// to BYGUL_PG_DSN):
+// environment variables, where <PREFIX> is the app name (for example MYAPP, next
+// to MYAPP_PG_DSN):
 //
 //	<PREFIX>_PG_CONNECT_ATTEMPTS  positive integer, default 6
 //	<PREFIX>_PG_CONNECT_BACKOFF   positive Go duration such as "1s", default 1s

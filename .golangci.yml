@@ -1,5 +1,5 @@
 version: "2"
-# Tier-1 code-shape lint (ADR _global:decisions/code-shape-001, decision 5).
+# Tier-1 code-shape lint.
 # Every finding is an error. issues.new-from-merge-base ratchets it to new or
 # changed code, so existing debt does not fail the build.
 linters:

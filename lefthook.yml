@@ -8,8 +8,8 @@ pre-commit:
       glob: "*.go"
       # v2 renamed --fast to --fast-only. Measured ~0.3s here — cheap enough for
       # pre-commit; the full `make lint` pass still gates CI. Unlike the
-      # security checks it skips (loudly) when the binary is missing: the jail
-      # image does not ship it, and CI's `make lint` is the gate that counts.
+      # security checks it skips (loudly) when the binary is missing: the dev
+      # container image does not ship it, and CI's `make lint` is the gate that counts.
       run: |
         lint="$(scripts/hook-tool.sh golangci-lint 2>/dev/null)" || {
           echo "golangci-lint not installed: diff lint skipped, 'make lint' still gates CI (run 'make tools')" >&2
