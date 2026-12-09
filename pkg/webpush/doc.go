@@ -6,5 +6,8 @@
 // applies to a browser-supplied endpoint before storing it, and ValidateKeys
 // checks a VAPID key pair at boot. The client never follows redirects and
 // keeps the endpoint URL, which is the device's secret, out of errors and
-// spans.
+// spans. Client.Send does not check the endpoint, so consumers must call
+// ValidateEndpoint before storing a subscription.
+//
+// DeclarativePayload builds the message body to pass to Client.Send.
 package webpush
