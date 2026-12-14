@@ -24,7 +24,7 @@ const providerName = "openai-compatible"
 var _ embedding.Embedder = (*Client)(nil)
 
 // Dependencies configures a Client. BaseURL excludes the /v1 suffix (e.g.
-// "http://embeddings.data.svc.cluster.local"). APIKey is sent as a bearer
+// "http://embeddings.example.com"). APIKey is sent as a bearer
 // token only when set; HTTPClient defaults to a 30s-timeout client.
 type Dependencies struct {
 	BaseURL    string
