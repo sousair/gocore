@@ -90,5 +90,5 @@ scan-secrets: ## gitleaks over full history, as CI/pre-push do
 vuln: ## govulncheck against the module
 	$(BIN)/govulncheck ./...
 
-sonar: ## opt-in SonarQube scan, on demand only — start SonarQube first: docker compose --profile sonar up -d sonarqube (in devstack)
+sonar: ## opt-in SonarQube scan, on demand only — start a local SonarQube first and export SONAR_TOKEN and SONAR_DOCKER_NETWORK
 	./scripts/sonar-scan.sh
