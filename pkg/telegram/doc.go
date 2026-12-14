@@ -1,7 +1,7 @@
 // Package telegram provides safe construction and sending of Telegram
 // HTML-mode messages for gocore consumers.
 //
-// The rules this package enforces (the cross-repo Telegram standard):
+// The rules this package enforces:
 //
 //  1. Never interpolate dynamic text into an HTML-mode message without Escape.
 //  2. Never send LLM/markdown prose without HTML() conversion.

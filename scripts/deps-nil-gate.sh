@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when the diff against the merge base adds a non-test `deps.X == nil` or
 # `deps.X != nil` line: every Dependencies field is required, so a nil guard
-# means a dependency was left optional. Existing guards are not touched; only added lines count.
+# means a dependency was left optional. Existing guards are not touched;
+# only added lines count.
 #
 # Allowlist: scripts/deps-nil-allowlist.txt, one fixed string per line, matched
 # against "path: code" of each offending line. Blank lines and # comments ignored.
