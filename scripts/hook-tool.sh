@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Resolves a hook tool: the repo's pinned copy in bin/ (from `make tools`) first,
-# then the same binary on PATH — the jail image ships gitleaks and govulncheck at
+# then the same binary on PATH — a dev container image may ship gitleaks and govulncheck at
 # the pinned versions — so a fresh worktree can commit before `make tools` runs.
 # Exits non-zero when neither exists; callers decide whether that blocks.
 set -eu

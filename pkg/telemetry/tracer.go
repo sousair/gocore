@@ -12,7 +12,7 @@ import (
 // ambient span, so child spans stay in the caller's trace even under a
 // non-global provider (tests). Falls back to the global provider.
 // Convention: scopeName is a per-package constant, e.g.
-// "github.com/sousair/bygul/internal/modules/transaction/usecase".
+// "example.com/myapp/internal/modules/order/usecase".
 func TracerFromContext(ctx context.Context, scopeName string) trace.Tracer {
 	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
 		return span.TracerProvider().Tracer(scopeName)

@@ -3,7 +3,7 @@
 // runtime metrics, W3C trace propagation, and a JSON slog default logger
 // whose records carry trace_id/span_id.
 //
-// Boot:    shutdown, err := telemetry.Init(ctx, telemetry.Config{ServiceName: "bygul"})
+// Boot:    shutdown, err := telemetry.Init(ctx, telemetry.Config{ServiceName: "myapp"})
 // Spans:   tracer := telemetry.TracerFromContext(ctx, scopeName)
 //
 //	ctx, span := tracer.Start(ctx, "Usecase.Create"); defer span.End()
