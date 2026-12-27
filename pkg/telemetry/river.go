@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -51,7 +52,8 @@ func (*insertMiddleware) InsertMany(ctx context.Context, manyParams []*rivertype
 
 // workerMiddleware extracts the enqueuing trace's traceparent (if present)
 // from job metadata and starts a root span for the work attempt linked into
-// that trace, then logs "river.job_failed" on error. The error is always
+// that trace, then logs "river.job_failed" on error: ERROR when River gives up
+// on the job, WARN when it will run again. The error is always
 // returned unchanged so River's retry/discard semantics are untouched. It
 // also records the river.job.duration histogram.
 type workerMiddleware struct {
@@ -84,7 +86,13 @@ func (m *workerMiddleware) Work(ctx context.Context, job *rivertype.JobRow, doIn
 	if err != nil {
 		outcome = "error"
 		RecordError(span, err, err.Error())
-		slog.ErrorContext(ctx,
+		logCtx, level := ctx, slog.LevelWarn
+		if isFinalFailure(job, err) {
+			// WithoutCancel: a job that gives up is an ERROR even when its
+			// context was cancelled, so newCancelHandler must not lower it.
+			logCtx, level = context.WithoutCancel(ctx), slog.LevelError
+		}
+		slog.Log(logCtx, level,
 			fmt.Sprintf("river.work %s attempt=%d failed: %s", job.Kind, job.Attempt, err.Error()),
 			Err(err),
 			slog.String("event", "river.job_failed"),
@@ -98,6 +106,18 @@ func (m *workerMiddleware) Work(ctx context.Context, job *rivertype.JobRow, doIn
 	return err
 }
 
+// isFinalFailure reports whether River will not run the job again after err: it
+// was the last attempt or the worker cancelled the job. A snooze is never final,
+// because River reschedules it without using up an attempt.
+func isFinalFailure(job *rivertype.JobRow, err error) bool {
+	var snoozed *rivertype.JobSnoozeError
+	if errors.As(err, &snoozed) {
+		return false
+	}
+	var cancelled *rivertype.JobCancelError
+	return errors.As(err, &cancelled) || job.Attempt >= job.MaxAttempts
+}
+
 // RiverInsertMiddleware injects the enqueuing trace's traceparent into every
 // inserted job's metadata (merged with any existing keys, never overwriting
 // them).
@@ -105,7 +125,9 @@ func RiverInsertMiddleware() rivertype.JobInsertMiddleware { return &insertMiddl
 
 // RiverWorkerMiddleware extracts the traceparent from a job's metadata,
 // starts a root span linked to the enqueuing trace, and logs
-// "river.job_failed" (with telemetry.Err) when the job errors. Errors are
+// "river.job_failed" (with telemetry.Err) when the job errors: WARN while River
+// will retry it, ERROR when it gives up. A worker that returns its error must
+// not log it too. Errors are
 // always returned unchanged so River's retry semantics are untouched.
 func RiverWorkerMiddleware() rivertype.WorkerMiddleware {
 	hist, err := otel.Meter(riverScope).Float64Histogram(

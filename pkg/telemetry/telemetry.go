@@ -137,6 +137,8 @@ func Init(ctx context.Context, cfg Config) (func(context.Context) error, error) 
 		handler = newFanoutHandler(stdout, newLevelHandler(lvl, newTraceHandler(bridge)))
 	}
 
+	handler = newCancelHandler(handler)
+
 	var mp *sdkmetric.MeterProvider
 	if otlpOn {
 		metricExp, err := otlpmetrichttp.New(ctx)
