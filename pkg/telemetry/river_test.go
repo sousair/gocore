@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -217,6 +219,51 @@ func TestRiverWorkerMiddleware(t *testing.T) {
 			t.Fatalf("want success and error outcomes recorded, got %v", outcomes)
 		}
 	})
+}
+
+func TestRiverWorkerMiddleware_FailureLevel(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tests := []struct {
+		name    string
+		ctx     context.Context
+		attempt int
+		err     error
+		want    string
+	}{
+		{"given attempts left/when job fails/then warn", context.Background(), 1, errors.New("boom"), "WARN"},
+		{"given last attempt/when job fails/then error", context.Background(), 3, errors.New("boom"), "ERROR"},
+		{"given attempts left/when worker cancels the job/then error", context.Background(), 1, river.JobCancel(errors.New("boom")), "ERROR"},
+		{"given last attempt/when worker snoozes/then warn", context.Background(), 3, river.JobSnooze(time.Minute), "WARN"},
+		{"given last attempt and cancelled context/when job fails/then error", cancelled, 3, context.Canceled, "ERROR"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+			buf := &bytes.Buffer{}
+			prevLog := slog.Default()
+			t.Cleanup(func() { slog.SetDefault(prevLog) })
+			shutdown, err := telemetry.Init(context.Background(), telemetry.Config{ServiceName: "testsvc", Writer: buf})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+			job := &rivertype.JobRow{Kind: "flaky", Queue: "default", Attempt: tt.attempt, MaxAttempts: 3}
+			got := telemetry.RiverWorkerMiddleware().Work(tt.ctx, job, func(context.Context) error { return tt.err })
+			if !errors.Is(got, tt.err) {
+				t.Fatalf("want error returned unchanged, got %v", got)
+			}
+			var rec map[string]any
+			if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+				t.Fatalf("log not json: %q", buf.String())
+			}
+			if rec["level"] != tt.want || rec["event"] != "river.job_failed" {
+				t.Fatalf("want level %s, got %v", tt.want, rec)
+			}
+		})
+	}
 }
 
 func TestRiverMiddleware(t *testing.T) {

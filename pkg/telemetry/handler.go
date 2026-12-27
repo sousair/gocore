@@ -2,7 +2,9 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 
 	"go.opentelemetry.io/otel/trace"
 )
@@ -35,6 +37,48 @@ func (h *traceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h *traceHandler) WithGroup(name string) slog.Handler {
 	return &traceHandler{inner: h.inner.WithGroup(name)}
+}
+
+// cancelHandler lowers an ERROR record to WARN when its context was cancelled
+// and its "error" attribute says so: the caller left (a closed page, a shutdown),
+// nothing broke. Any other error logged on a cancelled context stays ERROR, and
+// so does a deadline, which means something was too slow.
+type cancelHandler struct{ inner slog.Handler }
+
+func newCancelHandler(inner slog.Handler) slog.Handler { return &cancelHandler{inner: inner} }
+
+func (h *cancelHandler) Enabled(ctx context.Context, l slog.Level) bool {
+	return h.inner.Enabled(ctx, l)
+}
+
+func (h *cancelHandler) Handle(ctx context.Context, rec slog.Record) error {
+	if rec.Level >= slog.LevelError && errors.Is(ctx.Err(), context.Canceled) && saysCancelled(rec) {
+		rec = rec.Clone()
+		rec.Level = slog.LevelWarn
+	}
+	if !h.inner.Enabled(ctx, rec.Level) {
+		return nil
+	}
+	return h.inner.Handle(ctx, rec)
+}
+
+func (h *cancelHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &cancelHandler{inner: h.inner.WithAttrs(attrs)}
+}
+
+func (h *cancelHandler) WithGroup(name string) slog.Handler {
+	return &cancelHandler{inner: h.inner.WithGroup(name)}
+}
+
+// saysCancelled reports whether the record's Err attribute carries
+// context.Canceled. Err stores text, so this matches text.
+func saysCancelled(rec slog.Record) bool {
+	found := false
+	rec.Attrs(func(a slog.Attr) bool {
+		found = a.Key == errKey && strings.Contains(a.Value.String(), context.Canceled.Error())
+		return !found
+	})
+	return found
 }
 
 // fanoutHandler delivers each record to every sink; used to pair the stdout

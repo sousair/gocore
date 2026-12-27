@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
@@ -56,6 +58,45 @@ func TestTraceHandler(t *testing.T) {
 		log.InfoContext(context.Background(), "hello")
 		if m := logLine(t, buf); m["trace_id"] != nil {
 			t.Fatal("unexpected trace_id")
+		}
+	})
+}
+
+func TestCancelHandler(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancelExpired()
+
+	tests := []struct {
+		name  string
+		ctx   context.Context
+		level slog.Level
+		err   error
+		want  string
+	}{
+		{"given cancelled context and cancel error/when log error/then warn", cancelled, slog.LevelError, fmt.Errorf("query: %w", context.Canceled), "WARN"},
+		{"given cancelled context and another error/when log error/then error", cancelled, slog.LevelError, errors.New("boom"), "ERROR"},
+		{"given live context and cancel error/when log error/then error", context.Background(), slog.LevelError, context.Canceled, "ERROR"},
+		{"given expired deadline/when log error/then error", expired, slog.LevelError, context.DeadlineExceeded, "ERROR"},
+		{"given cancelled context/when log info/then info", cancelled, slog.LevelInfo, context.Canceled, "INFO"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buf := &bytes.Buffer{}
+			log := slog.New(newCancelHandler(slog.NewJSONHandler(buf, nil)))
+			log.Log(tt.ctx, tt.level, "op_failed", Err(tt.err))
+			if got := logLine(t, buf)["level"]; got != tt.want {
+				t.Fatalf("want level %s, got %v", tt.want, got)
+			}
+		})
+	}
+	t.Run("given LOG_LEVEL error/when a cancelled request is lowered/then dropped", func(t *testing.T) {
+		buf := &bytes.Buffer{}
+		log := slog.New(newCancelHandler(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelError})))
+		log.ErrorContext(cancelled, "op_failed", Err(context.Canceled))
+		if buf.Len() != 0 {
+			t.Fatalf("want no record, got %q", buf.String())
 		}
 	})
 }

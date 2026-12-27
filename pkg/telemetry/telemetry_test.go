@@ -79,6 +79,27 @@ func TestInit(t *testing.T) {
 			t.Fatalf("record incomplete: %v", m)
 		}
 	})
+	t.Run("given Init done/when a cancelled request logs its error/then warn", func(t *testing.T) {
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		buf := &bytes.Buffer{}
+		shutdown, err := telemetry.Init(context.Background(), telemetry.Config{ServiceName: "testsvc", Writer: buf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = shutdown(context.Background()) }()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		slog.ErrorContext(ctx, "op_failed", telemetry.Err(ctx.Err()))
+
+		var m map[string]any
+		if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
+			t.Fatalf("not json: %q", buf.String())
+		}
+		if m["level"] != "WARN" {
+			t.Fatalf("want WARN, got %v", m["level"])
+		}
+	})
 	t.Run("given empty service name/when Init/then error", func(t *testing.T) {
 		if _, err := telemetry.Init(context.Background(), telemetry.Config{}); err == nil {
 			t.Fatal("want error")
