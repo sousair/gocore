@@ -226,17 +226,20 @@ func TestRiverWorkerMiddleware_FailureLevel(t *testing.T) {
 	cancel()
 
 	tests := []struct {
-		name    string
-		ctx     context.Context
-		attempt int
-		err     error
-		want    string
+		name        string
+		ctx         context.Context
+		attempt     int
+		maxAttempts int
+		err         error
+		want        string
 	}{
-		{"given attempts left/when job fails/then warn", context.Background(), 1, errors.New("boom"), "WARN"},
-		{"given last attempt/when job fails/then error", context.Background(), 3, errors.New("boom"), "ERROR"},
-		{"given attempts left/when worker cancels the job/then error", context.Background(), 1, river.JobCancel(errors.New("boom")), "ERROR"},
-		{"given last attempt/when worker snoozes/then warn", context.Background(), 3, river.JobSnooze(time.Minute), "WARN"},
-		{"given last attempt and cancelled context/when job fails/then error", cancelled, 3, context.Canceled, "ERROR"},
+		{"given attempts left/when job fails/then warn", context.Background(), 1, 3, errors.New("boom"), "WARN"},
+		{"given last attempt/when job fails/then error", context.Background(), 3, 3, errors.New("boom"), "ERROR"},
+		{"given attempts left/when worker cancels the job/then error", context.Background(), 1, 3, river.JobCancel(errors.New("boom")), "ERROR"},
+		{"given last attempt/when worker snoozes/then warn", context.Background(), 3, 3, river.JobSnooze(time.Minute), "WARN"},
+		{"given last attempt and cancelled context/when job fails/then error", cancelled, 3, 3, context.Canceled, "ERROR"},
+		{"given many attempts left/when the fourth fails/then warn", context.Background(), 4, 25, errors.New("boom"), "WARN"},
+		{"given many attempts left/when the fifth fails/then error", context.Background(), 5, 25, errors.New("boom"), "ERROR"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,7 +253,7 @@ func TestRiverWorkerMiddleware_FailureLevel(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = shutdown(context.Background()) })
 
-			job := &rivertype.JobRow{Kind: "flaky", Queue: "default", Attempt: tt.attempt, MaxAttempts: 3}
+			job := &rivertype.JobRow{Kind: "flaky", Queue: "default", Attempt: tt.attempt, MaxAttempts: tt.maxAttempts}
 			got := telemetry.RiverWorkerMiddleware().Work(tt.ctx, job, func(context.Context) error { return tt.err })
 			if !errors.Is(got, tt.err) {
 				t.Fatalf("want error returned unchanged, got %v", got)
