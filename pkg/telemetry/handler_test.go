@@ -79,6 +79,10 @@ func TestCancelHandler(t *testing.T) {
 		{"given cancelled context and another error/when log error/then error", cancelled, slog.LevelError, errors.New("boom"), "ERROR"},
 		{"given live context and cancel error/when log error/then error", context.Background(), slog.LevelError, context.Canceled, "ERROR"},
 		{"given expired deadline/when log error/then error", expired, slog.LevelError, context.DeadlineExceeded, "ERROR"},
+		{"given expired deadline and cancel error/when log error/then error", expired, slog.LevelError, context.Canceled, "ERROR"},
+		{"given cancelled context and a joined real error/when log error/then error", cancelled, slog.LevelError, errors.Join(errors.New("duplicate key"), context.Canceled), "ERROR"},
+		{"given cancelled context and a failed rollback/when log error/then error", cancelled, slog.LevelError, fmt.Errorf("insert: duplicate key; rollback: %w", context.Canceled), "ERROR"},
+		{"given cancelled context and cancel mentioned midway/when log error/then error", cancelled, slog.LevelError, errors.New("context canceled, then boom"), "ERROR"},
 		{"given cancelled context/when log info/then info", cancelled, slog.LevelInfo, context.Canceled, "INFO"},
 	}
 	for _, tt := range tests {
@@ -91,6 +95,14 @@ func TestCancelHandler(t *testing.T) {
 			}
 		})
 	}
+	t.Run("given a grouped logger/when a cancelled request logs its error/then warn", func(t *testing.T) {
+		buf := &bytes.Buffer{}
+		log := slog.New(newCancelHandler(slog.NewJSONHandler(buf, nil))).WithGroup("req")
+		log.ErrorContext(cancelled, "op_failed", Err(context.Canceled))
+		if got := logLine(t, buf)["level"]; got != "WARN" {
+			t.Fatalf("want level WARN, got %v", got)
+		}
+	})
 	t.Run("given LOG_LEVEL error/when a cancelled request is lowered/then dropped", func(t *testing.T) {
 		buf := &bytes.Buffer{}
 		log := slog.New(newCancelHandler(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelError})))

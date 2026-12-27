@@ -23,6 +23,12 @@ const riverScope = "github.com/sousair/gocore/pkg/telemetry/river"
 // the W3C traceparent across the queue boundary.
 const traceparentKey = "traceparent"
 
+// retryWarnAttempts is how many failed attempts are logged as WARN before a job
+// that still has attempts left is logged as ERROR. River's default of 25 attempts
+// spans about 20 days, too long to wait for the first ERROR; with its default
+// delays the fifth attempt comes about six minutes after the first.
+const retryWarnAttempts = 4
+
 // insertMiddleware injects the enqueuing trace's traceparent into every
 // inserted job's metadata (JSON object), merging with whatever keys are
 // already there rather than overwriting them.
@@ -52,9 +58,8 @@ func (*insertMiddleware) InsertMany(ctx context.Context, manyParams []*rivertype
 
 // workerMiddleware extracts the enqueuing trace's traceparent (if present)
 // from job metadata and starts a root span for the work attempt linked into
-// that trace, then logs "river.job_failed" on error: ERROR when River gives up
-// on the job, WARN when it will run again. The error is always
-// returned unchanged so River's retry/discard semantics are untouched. It
+// that trace, then logs "river.job_failed" on error, at the level failureLevel
+// picks. The error is always returned unchanged so River's retry/discard semantics are untouched. It
 // also records the river.job.duration histogram.
 type workerMiddleware struct {
 	river.MiddlewareDefaults
@@ -86,13 +91,9 @@ func (m *workerMiddleware) Work(ctx context.Context, job *rivertype.JobRow, doIn
 	if err != nil {
 		outcome = "error"
 		RecordError(span, err, err.Error())
-		logCtx, level := ctx, slog.LevelWarn
-		if isFinalFailure(job, err) {
-			// WithoutCancel: a job that gives up is an ERROR even when its
-			// context was cancelled, so newCancelHandler must not lower it.
-			logCtx, level = context.WithoutCancel(ctx), slog.LevelError
-		}
-		slog.Log(logCtx, level,
+		// WithoutCancel: failureLevel has already decided, so newCancelHandler
+		// must not lower an ERROR because the job's context was cancelled.
+		slog.Log(context.WithoutCancel(ctx), failureLevel(job, err),
 			fmt.Sprintf("river.work %s attempt=%d failed: %s", job.Kind, job.Attempt, err.Error()),
 			Err(err),
 			slog.String("event", "river.job_failed"),
@@ -106,16 +107,23 @@ func (m *workerMiddleware) Work(ctx context.Context, job *rivertype.JobRow, doIn
 	return err
 }
 
-// isFinalFailure reports whether River will not run the job again after err: it
-// was the last attempt or the worker cancelled the job. A snooze is never final,
-// because River reschedules it without using up an attempt.
-func isFinalFailure(job *rivertype.JobRow, err error) bool {
+// failureLevel is ERROR when the worker cancelled the job, on the last attempt,
+// and on every attempt after retryWarnAttempts; otherwise WARN. A snooze is never
+// ERROR, because River reschedules it without using up an attempt.
+//
+// It sees only what the worker returned. A cancel requested through the River
+// client while attempts remain logs WARN, and an attempt that never returns (the
+// process was killed) logs nothing.
+func failureLevel(job *rivertype.JobRow, err error) slog.Level {
 	var snoozed *rivertype.JobSnoozeError
 	if errors.As(err, &snoozed) {
-		return false
+		return slog.LevelWarn
 	}
 	var cancelled *rivertype.JobCancelError
-	return errors.As(err, &cancelled) || job.Attempt >= job.MaxAttempts
+	if errors.As(err, &cancelled) || job.Attempt >= job.MaxAttempts || job.Attempt > retryWarnAttempts {
+		return slog.LevelError
+	}
+	return slog.LevelWarn
 }
 
 // RiverInsertMiddleware injects the enqueuing trace's traceparent into every
@@ -125,10 +133,14 @@ func RiverInsertMiddleware() rivertype.JobInsertMiddleware { return &insertMiddl
 
 // RiverWorkerMiddleware extracts the traceparent from a job's metadata,
 // starts a root span linked to the enqueuing trace, and logs
-// "river.job_failed" (with telemetry.Err) when the job errors: WARN while River
-// will retry it, ERROR when it gives up. A worker that returns its error must
-// not log it too. Errors are
-// always returned unchanged so River's retry semantics are untouched.
+// "river.job_failed" (with telemetry.Err) when the job errors: WARN for the first
+// four attempts while River will retry, ERROR after that, on the last attempt and
+// when the worker cancels the job. A worker that returns its error must not log
+// it too. Errors are always returned unchanged so River's retry semantics are
+// untouched.
+//
+// A job whose last attempt never returns, because the process was killed, is
+// discarded by River without a "river.job_failed" ERROR.
 func RiverWorkerMiddleware() rivertype.WorkerMiddleware {
 	hist, err := otel.Meter(riverScope).Float64Histogram(
 		"river.job.duration",

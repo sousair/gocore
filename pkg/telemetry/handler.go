@@ -70,12 +70,15 @@ func (h *cancelHandler) WithGroup(name string) slog.Handler {
 	return &cancelHandler{inner: h.inner.WithGroup(name)}
 }
 
-// saysCancelled reports whether the record's Err attribute carries
-// context.Canceled. Err stores text, so this matches text.
+// saysCancelled reports whether the record's Err attribute is a cancellation and
+// nothing else. Err stores text, so this matches text: context.Canceled wrapped
+// with %w ends the message, while a newline (errors.Join) or a semicolon means a
+// second error is in there and may be the real failure.
 func saysCancelled(rec slog.Record) bool {
 	found := false
 	rec.Attrs(func(a slog.Attr) bool {
-		found = a.Key == errKey && strings.Contains(a.Value.String(), context.Canceled.Error())
+		text := a.Value.String()
+		found = a.Key == errKey && strings.HasSuffix(text, context.Canceled.Error()) && !strings.ContainsAny(text, "\n;")
 		return !found
 	})
 	return found
